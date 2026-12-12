@@ -82,6 +82,10 @@ func (tm *TokenManager) Login() error {
 		}
 		tm.log.Info("successfully loaded auth info from file")
 		exp := tm.getExpiresIn(tm.token.AccessToken)
+		if exp.IsZero() {
+			tm.log.Debug("token expiration not found, will try to login")
+			return tm.doLogin()
+		}
 		if exp.After(time.Now()) {
 			tm.log.Debug("token is valid")
 			tm.setupTokenRefresh()

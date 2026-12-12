@@ -64,17 +64,22 @@ type (
 		Events    []string
 	}
 	sessionIncidents struct {
-		RefID int
-		Name  string
+		RefID          int
+		Name           string
+		TotalIncidents int
 
 		Incidents []*incidentData
 	}
 	siTry []*sessionIncidents
 )
 
+//nolint:lll // long line for tabwriter header
 func (si siTry) Output(out io.Writer) {
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "RefID\tName\tOfftracks\tContacts\tCar Contacts\tLost Control")
+	fmt.Fprintln(
+		tw,
+		"RefID\tName\tTotal\tOfftracks\tContacts\tCar Contacts\tLost Control\tHidden Offtracks\tTotal Offtracks",
+	)
 	for _, entry := range si {
 		offtracks := 0
 		contacts := 0
@@ -96,8 +101,22 @@ func (si siTry) Output(out io.Writer) {
 				}
 			}
 		}
-		fmt.Fprintf(tw, "%d\t%s\t%d\t%d\t%d\t%d\n",
-			entry.RefID, entry.Name, offtracks, contacts, carContacts, lostControl)
+
+		hiddenOfftracks := entry.TotalIncidents - (offtracks + lostControl*2 + carContacts*4 + contacts*2)
+		totalOfftracks := offtracks + max(0, hiddenOfftracks)
+		fmt.Fprintf(
+			tw,
+			"%d\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n",
+			entry.RefID,
+			entry.Name,
+			entry.TotalIncidents,
+			offtracks,
+			contacts,
+			carContacts,
+			lostControl,
+			hiddenOfftracks,
+			totalOfftracks,
+		)
 	}
 	tw.Flush()
 }
@@ -147,19 +166,26 @@ func (c *collectLapDataCommand) incCollector(
 
 	worker := gUtil.NewWorker[irdata.EventSessionResultEntry, sessionIncidents](
 		func(entry irdata.EventSessionResultEntry) (sessionIncidents, error) {
+			id := entry.CustID
+			if isTeamRace {
+				id = entry.TeamID
+			}
+			log.Debug("collecting lap data",
+				log.Int("session_number", sessionNumber),
+				log.Int("ref_id", id),
+				log.String("name", entry.DisplayName),
+			)
 			incs, err := c.collectLapData(isTeamRace, sessionNumber, &entry)
 			if err != nil {
 				log.Error("failed to collect lap data", log.ErrorField(err))
 				return sessionIncidents{}, err
 			}
-			id := entry.CustID
-			if isTeamRace {
-				id = entry.TeamID
-			}
+
 			return sessionIncidents{
-				RefID:     id,
-				Name:      entry.DisplayName,
-				Incidents: incs,
+				RefID:          id,
+				Name:           entry.DisplayName,
+				TotalIncidents: entry.Incidents,
+				Incidents:      incs,
 			}, nil
 		}, gUtil.WithResultCallback(func(idx int, si sessionIncidents, err error) {
 			if err != nil {
